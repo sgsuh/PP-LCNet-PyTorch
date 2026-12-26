@@ -13,7 +13,7 @@ def export_onnx(model: torch.nn.Module, path: str, image_size: int = 224,
     x = torch.randn(2 if dynamic_batch else 1, 3, image_size, image_size)
     dynamic_shapes = {"x": {0: torch.export.Dim("batch", min=1, max=1024)}} if dynamic_batch else None
     # Wrap so the exported input is always named `x`, whatever forward() calls it.
-    wrapper = _Wrapper(model)
+    wrapper = _Wrapper(model).eval()
     program = torch.onnx.export(
         wrapper, (x,), dynamo=True, opset_version=opset, dynamic_shapes=dynamic_shapes,
         input_names=["input"], output_names=["logits"])

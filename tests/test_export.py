@@ -19,6 +19,7 @@ def _randomize_bn(model):
     return model
 
 
+@pytest.mark.filterwarnings("error:Exporting a model while it is in training mode")
 @pytest.mark.parametrize("batch", [1, 3])
 def test_onnx_matches_torch(tmp_path, batch):
     model = _randomize_bn(PPLCNet(scale=0.25)).eval()
