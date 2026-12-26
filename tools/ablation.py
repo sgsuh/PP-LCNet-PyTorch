@@ -3,8 +3,9 @@
 Each step adds one technique on top of the previous one:
     BaseNet -> +H-Swish -> +5x5 -> +SE -> +1x1 conv -> +dropout
 
-Runs are trained from scratch with tools/train.py, one JSON per (step, seed)
-under --out-dir; existing results are skipped, so the script can be resumed.
+Runs are trained from scratch with tools/train.py, one JSON and one
+checkpoint (.pth) per (step, seed) under --out-dir. Finished runs are skipped and
+an interrupted run continues from its checkpoint, so the script can be resumed.
 CPU latency (batch 1) is measured once per step.
 
 Example:
@@ -56,7 +57,9 @@ def main() -> None:
             if os.path.exists(out):
                 continue
             print(f"=== {step} seed={seed}", flush=True)
-            train(get_parser().parse_args(base + flags + args.extra + ["--seed", str(seed), "--out", out]))
+            ckpt = os.path.splitext(out)[0] + ".pth"
+            train(get_parser().parse_args(base + flags + args.extra + [
+                "--seed", str(seed), "--out", out, "--ckpt", ckpt, "--resume"]))
 
     rows = []
     for step, flags, (paper_top1, paper_ms) in STEPS:

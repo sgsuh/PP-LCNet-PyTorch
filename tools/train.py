@@ -9,7 +9,12 @@ Architecture switches mirror the paper's ablation (Table 3):
     --act relu|hardswish, --no-5x5, --no-se, --no-last-conv, --dropout
 
 Example:
-    python tools/train.py --root ~/data/imagenette2 --scale 0.5 --epochs 100 --out run.json
+    python tools/train.py --root ~/data/imagenette2 --scale 0.5 --epochs 100 \
+        --out run.json --ckpt run.pth
+
+--ckpt is rewritten after every epoch. It holds the weights, the model
+configuration (see `pplcnet.checkpoint`) and the training state; rerun the same
+command with --resume to continue an interrupted run.
 """
 
 import argparse
@@ -26,7 +31,12 @@ import torch.nn as nn
 from torchvision.transforms import v2 as T
 
 from pplcnet import NET_CONFIG, PPLCNet, param_groups
+from pplcnet.checkpoint import load_checkpoint, save_checkpoint
 from pplcnet.data import MEAN, STD, Imagenette
+
+
+# Arguments that may differ between the original and the resumed run.
+RESUME_IGNORED_ARGS = {"root", "eval_interval", "workers", "device", "out", "ckpt", "resume"}
 
 
 def build_net_config(use_5x5: bool = True, use_se: bool = True) -> dict:
@@ -41,14 +51,19 @@ def build_net_config(use_5x5: bool = True, use_se: bool = True) -> dict:
     return config
 
 
-def build_model(args, num_classes: int) -> PPLCNet:
-    return PPLCNet(
+def model_config(args, num_classes: int) -> dict:
+    """PPLCNet constructor arguments; plain Python types, so they fit in a checkpoint."""
+    return dict(
         scale=args.scale,
         class_num=num_classes,
         act=args.act,
         net_config=build_net_config(use_5x5=not args.no_5x5, use_se=not args.no_se),
         use_last_conv=not args.no_last_conv,
         dropout_prob=args.dropout)
+
+
+def build_model(args, num_classes: int) -> PPLCNet:
+    return PPLCNet(**model_config(args, num_classes))
 
 
 def build_loaders(args):
@@ -89,7 +104,24 @@ def evaluate(model, loader, device) -> float:
     return 100.0 * correct / total
 
 
+def check_resume_args(args, saved: dict) -> None:
+    """Refuse to resume with settings that would change the model or the schedule."""
+    changed = [f"{k}: {saved.get(k)!r} -> {v!r}" for k, v in vars(args).items()
+               if k not in RESUME_IGNORED_ARGS and saved.get(k) != v]
+    if changed:
+        raise ValueError(f"Cannot resume {args.ckpt} with different settings: {', '.join(changed)}")
+
+
 def train(args) -> dict:
+    if args.resume and not args.ckpt:
+        raise ValueError("--resume needs --ckpt")
+    resumed = None
+    if args.ckpt and os.path.exists(args.ckpt):
+        if not args.resume:
+            raise FileExistsError(f"{args.ckpt} exists; pass --resume or choose another path")
+        resumed = load_checkpoint(args.ckpt)
+        check_resume_args(args, resumed["train_args"])
+
     random.seed(args.seed)
     np.random.seed(args.seed)
     torch.manual_seed(args.seed)
@@ -107,7 +139,17 @@ def train(args) -> dict:
 
     history = []
     start = time.time()
-    for epoch in range(args.epochs):
+    if resumed:
+        model.load_state_dict(resumed["model"])
+        optimizer.load_state_dict(resumed["optimizer"])
+        scheduler.load_state_dict(resumed["scheduler"])
+        history = resumed["history"]
+        start -= resumed["train_seconds"]
+        torch.set_rng_state(resumed["rng"])
+        if device.type == "cuda" and resumed["cuda_rng"] is not None:
+            torch.cuda.set_rng_state(resumed["cuda_rng"], device)
+        print(f"Resumed {args.ckpt} after epoch {len(history)}", flush=True)
+    for epoch in range(len(history), args.epochs):
         model.train()
         loss_sum = 0.0
         for x, y in train_loader:
@@ -125,6 +167,20 @@ def train(args) -> dict:
         if last or (epoch + 1) % args.eval_interval == 0:
             record["val_top1"] = evaluate(model, val_loader, device)
         history.append(record)
+        if args.ckpt:
+            save_checkpoint(args.ckpt, {
+                "model": model.state_dict(),
+                "model_config": model_config(args, num_classes),
+                "image_size": args.image_size,
+                "classes": list(Imagenette.classes),
+                "train_args": vars(args),
+                "optimizer": optimizer.state_dict(),
+                "scheduler": scheduler.state_dict(),
+                "history": history,
+                "train_seconds": time.time() - start,
+                "rng": torch.get_rng_state(),
+                "cuda_rng": torch.cuda.get_rng_state(device) if device.type == "cuda" else None,
+            })
         print(json.dumps(record), flush=True)
 
     result = {
@@ -165,6 +221,9 @@ def get_parser() -> argparse.ArgumentParser:
     parser.add_argument("--seed", type=int, default=0)
     parser.add_argument("--device", default="cuda" if torch.cuda.is_available() else "cpu")
     parser.add_argument("--out", help="write result JSON here")
+    parser.add_argument("--ckpt", help="save weights and training state here after every epoch")
+    parser.add_argument("--resume", action="store_true",
+                        help="continue from --ckpt if it exists, otherwise start from scratch")
     return parser
 
 

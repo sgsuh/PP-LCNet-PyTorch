@@ -184,11 +184,24 @@ docker run --rm --gpus all --shm-size=4g -u $(id -u):$(id -g) -e HOME=/tmp \
     --out-dir runs/ablation_e100
 ```
 
+### Checkpoints
+
+`tools/train.py --ckpt run.pth` saves the weights, model configuration and training state after
+every epoch. Repeat the command with `--resume` to continue an interrupted run.
+`tools/ablation.py` does both automatically. With data-loader workers, a resumed run draws
+different augmentations than an uninterrupted one, so results are equivalent but not bit-identical.
+
+```python
+from pplcnet.checkpoint import model_from_checkpoint
+model, ckpt = model_from_checkpoint("run.pth")  # classes and ablation switches are restored
+```
+
 ## Deployment: ONNX, ONNX Runtime, TensorRT
 
 ```bash
 docker build --target deploy -t pplcnet-deploy .
 python tools/export_onnx.py --scale 1.0 --weights official --out PPLCNet_x1_0.onnx
+python tools/export_onnx.py --checkpoint run.pth --out run.onnx  # model trained with tools/train.py
 trtexec --onnx=PPLCNet_x1_0.onnx --fp16 --saveEngine=PPLCNet_x1_0.engine  # optional, standalone TensorRT
 ```
 
