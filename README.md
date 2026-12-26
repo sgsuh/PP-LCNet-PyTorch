@@ -101,14 +101,28 @@ on the same inputs (CPU, PaddlePaddle 3.3.1, random batch + `whl_demo.jpg`):
 | `PPLCNet_x1_0_ssld_pretrained` | 1.6e-05 | yes |
 | `PPLCNet_x2_5_ssld_pretrained` | 1.7e-05 | yes |
 
+The `paddle` build target adds PaddlePaddle (CPU) to the development image:
+
 ```bash
-# needs a PaddleClas checkout and an image with paddlepaddle installed
+docker build --target paddle -t pplcnet-paddle .
+
+# PaddleClas at the reference commit, and an official checkpoint (run outside this repository)
+git init PaddleClas
+git -C PaddleClas fetch --depth 1 https://github.com/PaddlePaddle/PaddleClas.git \
+    202ac79a99aa368f2c95cb1871bbc11574f685da
+git -C PaddleClas checkout FETCH_HEAD
+curl -fL --create-dirs -o weights/PPLCNet_x1_0_pretrained.pdparams \
+    https://paddle-imagenet-models-name.bj.bcebos.com/dygraph/legendary_models/PPLCNet_x1_0_pretrained.pdparams
+
 docker run --rm -u $(id -u):$(id -g) -e HOME=/tmp -v $PWD:/workspace \
-    -v /path/to/PaddleClas:/pc:ro -v /path/to/weights:/w:ro <image-with-paddle> \
+    -v /path/to/PaddleClas:/pc:ro -v /path/to/weights:/w:ro pplcnet-paddle \
     python tools/compare_with_paddle.py --paddleclas /pc --scale 1.0 \
     --weights /w/PPLCNet_x1_0_pretrained.pdparams \
     --image /pc/docs/images/inference_deployment/whl_demo.jpg
 ```
+
+The same image runs `tools/eval_imagenette.py --paddleclas /pc`; add `--gpus all` to run the
+PyTorch model on the GPU.
 
 ### Imagenette evaluation
 

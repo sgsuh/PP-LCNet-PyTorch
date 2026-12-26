@@ -1,0 +1,4 @@
+-r requirements.txt
+# Reference framework for tools/compare_with_paddle.py (CPU build).
+paddlepaddle==3.3.1
+pillow

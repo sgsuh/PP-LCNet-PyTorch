@@ -24,5 +24,11 @@ print(os.path.dirname(tensorrt_libs.__file__)); \
 print(os.path.join(root, 'cu13', 'lib')); print(os.path.join(root, 'cudnn', 'lib'))" \
     > /etc/ld.so.conf.d/pip-cuda.conf && ldconfig
 
+# Numerical comparison with the original PaddleClas model:
+#   docker build --target paddle -t pplcnet-paddle .
+FROM dev AS paddle
+COPY requirements-paddle.txt ./
+RUN pip install -r requirements-paddle.txt
+
 # Keep the lightweight image as the default build target.
 FROM dev
